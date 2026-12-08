@@ -99,8 +99,9 @@ source .venv/bin/activate
 vas doctor
 ```
 
-`bootstrap.sh` 会创建独立 `.venv`，默认安装 `asr,tts,mcp,dev`。
-Windows / macOS 上请额外安装跨平台音频后端：`pip install -e ".[cross]"`。
+`bootstrap.sh` 会创建独立 `.venv`，默认安装 `asr,tts,mcp,dev,cross`。
+`cross` 是 Windows / macOS 必需的跨平台音频后端（miniaudio），已包含在内；
+Linux 上有 `arecord`/`pw-record` 时仍走子进程后端。
 模型无需手动下载：首次运行 `vas auto`（或 `vas setup`）会自动检查并补齐。
 产品视角的完整说明、用户旅程与问题自检见
 [docs/PRODUCT.md](docs/PRODUCT.md)；部署细节见

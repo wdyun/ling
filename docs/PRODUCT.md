@@ -105,7 +105,7 @@
 
 ### 4.1 首次安装
 
-1. `./scripts/bootstrap.sh` 创建独立 `.venv`，安装 `asr,tts,mcp,dev`；
+1. `./scripts/bootstrap.sh` 创建独立 `.venv`，安装 `asr,tts,mcp,dev,cross`；
 2. 准备模型（SenseVoice、KWS、Qwen3-TTS worker / CosyVoice）；
 3. 复制 `deploy/vas.env.example` 到 `~/.config/vas/vas.env`；
 4. `vas doctor` 检查硬件、路径、服务；

@@ -43,6 +43,8 @@ all = [
     "kaldi-native-fbank>=1.20",
     "edge-tts>=6.1.0",
     "mcp>=2.0",
+    # 跨平台音频 I/O：Windows/macOS 没有 arecord，必须靠 miniaudio
+    "miniaudio>=1.50",
 ]
 
 [project.scripts]

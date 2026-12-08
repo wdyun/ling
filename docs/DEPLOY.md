@@ -26,7 +26,8 @@ source .venv/bin/activate
 vas doctor
 ```
 
-`bootstrap.sh` 默认安装 `asr,tts,mcp,dev`。只想要最小核心：
+`bootstrap.sh` 默认安装 `asr,tts,mcp,dev,cross`（`cross` = miniaudio
+跨平台音频 I/O，Windows / macOS 必需）。只想要最小核心：
 
 ```bash
 pip install -e .
