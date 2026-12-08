@@ -168,6 +168,9 @@ class WakeConfig:
 class AudioConfig:
     sample_rate: int = 16000
     device: str = ''              # 空=自动探测 USB 麦克风
+    #: 音频 I/O 后端：auto | subprocess | miniaudio。
+    #: auto=Linux 且子进程工具齐全时走子进程（既有行为），其余平台用 miniaudio。
+    backend: str = 'auto'
     frame_ms: int = 30
     silence_sec: float = 1.2      # VAD 判定句末的静音时长
     onset_frames: int = 5         # 起音帧数
@@ -179,6 +182,7 @@ class AudioConfig:
         return cls(
             sample_rate=_int('SAMPLE_RATE', 16000),
             device=_env('REC_DEV', ''),
+            backend=_env('AUDIO_BACKEND', 'auto'),
             frame_ms=_int('FRAME_MS', 30),
             silence_sec=_float('SILENCE_SEC', 1.2),
             onset_frames=_int('ONSET_FRAMES', 5),

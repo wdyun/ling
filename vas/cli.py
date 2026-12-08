@@ -84,13 +84,13 @@ def cmd_doctor() -> int:
 
 
 def cmd_say(text: str) -> int:
-    from .audio import AudioPlayer
+    from .audio import make_player
     from .config import Config
     from .tts import build_synthesizer
 
     cfg = Config.load()
     synth = build_synthesizer(cfg)
-    player = AudioPlayer(cfg.tts.player)
+    player = make_player(cfg.audio.backend, cfg.tts.player)
     played = False
     for clip in synth.stream(text):
         try:
@@ -152,7 +152,8 @@ def cmd_auto() -> int:
     import wave
 
     from .audio import (MicrophoneStream, VAD, UtteranceBuffer,
-                        silence_if_quiet)
+                        silence_if_quiet, make_mic, resolve_backend,
+                        MiniaudioPlayer)
     from .bootstrap import build_asr, build_llm, preload_all
     from .config import Config
     from .pipeline import StreamingSpeaker
@@ -188,8 +189,8 @@ def cmd_auto() -> int:
         asr = build_asr(cfg)
         llm = build_llm(cfg)
 
-        mic = MicrophoneStream(cfg.audio.sample_rate, cfg.audio.device,
-                               cfg.audio.frame_ms)
+        mic = make_mic(cfg.audio.backend, cfg.audio.sample_rate,
+                       cfg.audio.device, cfg.audio.frame_ms)
         vad = VAD(cfg.audio.sample_rate, rms_gate=cfg.audio.onset_rms)
         buf = UtteranceBuffer(
             cfg.audio.silence_sec, cfg.audio.frame_ms,
@@ -240,9 +241,12 @@ def cmd_auto() -> int:
             'barge': barge.health() if barge else {},
         })
 
+        _audio_backend = resolve_backend(cfg.audio.backend)
         speaker = StreamingSpeaker(
             synth, cfg.tts.player, max_q=cfg.tts.max_q,
-            max_seg_q=max(2, cfg.seg.prefetch + 1))
+            max_seg_q=max(2, cfg.seg.prefetch + 1),
+            player=(MiniaudioPlayer() if _audio_backend == 'miniaudio'
+                    else None))
 
         # ── 常驻打断监听：只要 MCP 在朗读就盯着打断词 ──
         # 旧实现把监听线程绑在 LLM 轮次上，轮次一结束就拆掉；但朗读

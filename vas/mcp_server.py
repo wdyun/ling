@@ -63,9 +63,12 @@ class TtsService:
 
         if speaker is None:
             from vas.pipeline import StreamingSpeaker
+            from vas.audio import resolve_backend, MiniaudioPlayer
+            _ab = resolve_backend(getattr(self.cfg.audio, 'backend', 'auto'))
             speaker = StreamingSpeaker(
                 self.synth, self.cfg.tts.player, max_q=self.cfg.tts.max_q,
-                max_seg_q=max(2, self.cfg.seg.prefetch + 1))
+                max_seg_q=max(2, self.cfg.seg.prefetch + 1),
+                player=(MiniaudioPlayer() if _ab == 'miniaudio' else None))
         self.speaker = speaker
 
         self._lock = threading.Lock()      # 同一时刻只播一段（工具调用天然串行）

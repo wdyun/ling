@@ -26,6 +26,11 @@ tts = [
 mcp = [
     "mcp>=2.0",
 ]
+cross = [
+    # 跨平台音频 I/O（Windows/macOS 本地管线必需；Linux 子进程后端不需要）。
+    # miniaudio 的 wheel 自带 WASAPI/CoreAudio/ALSA 后端与解码器，零系统依赖。
+    "miniaudio>=1.50",
+]
 dev = [
     "pytest>=7.0",
     "pytest-cov>=4.0",

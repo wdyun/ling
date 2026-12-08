@@ -29,6 +29,9 @@ from .recorder import (MicrophoneStream, record_to_file, find_usb_mic,
                        frame_rms, silence_if_quiet)
 from .player import AudioPlayer
 from .vad import VAD, UtteranceBuffer
+from .miniaudio_backend import (is_available as audio_backend_available,
+                                resolve_backend, make_player, make_mic,
+                                MiniaudioPlayer, MiniaudioMic)
 
 __all__ = [
     'MicrophoneStream',
@@ -39,4 +42,10 @@ __all__ = [
     'AudioPlayer',
     'VAD',
     'UtteranceBuffer',
+    'audio_backend_available',
+    'resolve_backend',
+    'make_player',
+    'make_mic',
+    'MiniaudioPlayer',
+    'MiniaudioMic',
 ]

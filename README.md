@@ -76,7 +76,11 @@ LLM 会话，并把结果写入 `RuntimeState`，WebUI 的「系统」页可直�
 
 ## 环境要求
 
-- **系统**：Linux（依赖 ALSA `arecord` 录音、`pw-play`/`aplay` 播放）
+- **系统**：Linux / Windows / macOS。音频 I/O 为可插拔后端（`AUDIO_BACKEND`，
+  默认 `auto`）：Linux 且装有 ALSA/PipeWire 工具时走子进程（`arecord`/`pw-play`）；
+  其余平台或工具缺失时自动改用 [miniaudio](https://pypi.org/project/miniaudio/)
+  （wheel 自带 WASAPI/CoreAudio/ALSA 与解码器，零系统依赖，需 `pip install miniaudio`，
+  即 extras 里的 `cross`）。Linux 既有行为不受影响。
 - **Python**：≥ 3.10
 - **音频**：麦克风 + 扬声器
 - **可选**：ffmpeg（EdgeTTS 的 MP3→WAV 转换）、NVIDIA GPU
@@ -96,6 +100,7 @@ vas doctor
 ```
 
 `bootstrap.sh` 会创建独立 `.venv`，默认安装 `asr,tts,mcp,dev`。
+Windows / macOS 上请额外安装跨平台音频后端：`pip install -e ".[cross]"`。
 产品视角的完整说明、用户旅程与问题自检见
 [docs/PRODUCT.md](docs/PRODUCT.md)；部署细节见
 [docs/DEPLOY.md](docs/DEPLOY.md)，TTS 推理优化记录见

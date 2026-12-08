@@ -47,8 +47,12 @@ class StreamingSpeaker:
 
     def __init__(self, synth: Synthesizer, player_cmd: str = 'pw-play',
                  max_q: int = 8, max_seg_q: int = 4,
-                 synth_workers: int | None = None):
+                 synth_workers: int | None = None,
+                 player=None):
         self.synth = synth
+        # 可选播放后端：None=子进程（既有行为）；传入 MiniaudioPlayer 等
+        # 提供 spawn(clip)->Popen兼容句柄 的对象时走该后端（跨平台）。
+        self.player = player
         # 原生流式后端：单段逐块合成/播，首块延迟最低；
         # 整段后端：切小段 + 多 worker 并行合成，吞吐最高。
         self.native_stream = bool(getattr(synth, 'supports_stream', False))
@@ -117,9 +121,9 @@ class StreamingSpeaker:
         path = random.choice(self._wake_replies)
         t0 = time.time()
         try:
-            proc = subprocess.Popen(
-                [self.cmd, path],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            proc = self._spawn(path)
+            if proc is None:
+                return False
             deadline = time.time() + 5.0
             while proc.poll() is None:
                 if tick is not None:
@@ -159,9 +163,9 @@ class StreamingSpeaker:
         path = self._quick_replies[text]
         proc = None
         try:
-            proc = subprocess.Popen(
-                [self.cmd, path],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            proc = self._spawn(path)
+            if proc is None:
+                return False
             deadline = time.time() + 5.0
             while proc.poll() is None:
                 if tick is not None:
@@ -603,6 +607,14 @@ class StreamingSpeaker:
         return self._spawn(path)
 
     def _spawn(self, path: str) -> subprocess.Popen | None:
+        # 注入了跨平台播放器（miniaudio）时走它；否则子进程（既有行为）。
+        if self.player is not None:
+            try:
+                from .tts.base import AudioClip
+                return self.player.spawn(AudioClip(path=path))
+            except Exception as e:  # noqa: BLE001
+                sys.stderr.write('[speaker 播放启动失败] %s\n' % str(e)[:120])
+                return None
         try:
             return subprocess.Popen(
                 [self.cmd, path],
