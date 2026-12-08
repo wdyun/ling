@@ -55,6 +55,13 @@ class TestSystemSampler:
         assert first == 0.0
         assert 0.0 <= second <= 100.0
 
+    def test_cpu_ticks_available(self):
+        from vas.hardware import _cpu_ticks
+        ticks = _cpu_ticks()          # Linux /proc/stat，macOS host_statistics
+        assert ticks is not None
+        total, idle = ticks
+        assert total >= idle >= 0
+
     def test_mem_plausible(self):
         info = SystemSampler()._mem()
         assert info['total_mb'] > 0

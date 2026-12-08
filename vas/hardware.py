@@ -128,6 +128,48 @@ def _read_meminfo_darwin() -> tuple[int, int]:
     return total, avail
 
 
+def _cpu_ticks_darwin() -> tuple[int, int] | None:
+    """macOS CPU 累计 tick：ctypes 调 host_statistics，返回 (total, idle)。
+
+    macOS 没有 /proc/stat；用 Mach 的 HOST_CPU_LOAD_INFO 拿 4 个状态的
+    累计 tick（user/system/idle/nice），两次采样差分即可算占用率。
+    """
+    try:
+        import ctypes
+        libc = ctypes.CDLL('/usr/lib/libSystem.dylib', use_errno=True)
+        host_statistics = libc.host_statistics
+        host_statistics.argtypes = [ctypes.c_uint, ctypes.c_int,
+                                    ctypes.POINTER(ctypes.c_int),
+                                    ctypes.POINTER(ctypes.c_uint)]
+        host_statistics.restype = ctypes.c_int
+        ticks = (ctypes.c_int * 4)()
+        count = ctypes.c_uint(4)
+        # flavor 3 = HOST_CPU_LOAD_INFO
+        if host_statistics(libc.mach_host_self(), 3, ticks,
+                           ctypes.byref(count)) != 0:
+            return None
+        vals = [max(0, int(t)) for t in ticks]
+    except (OSError, AttributeError, ValueError):
+        return None
+    return sum(vals), vals[2]          # idle 在下标 2
+
+
+def _cpu_ticks() -> tuple[int, int] | None:
+    """返回 (累计总 tick, 累计空闲 tick)。Linux 读 /proc/stat，macOS 走
+    host_statistics；读不到返回 None。"""
+    if sys.platform == 'darwin':
+        return _cpu_ticks_darwin()
+    try:
+        with open('/proc/stat', encoding='ascii') as f:
+            vals = [int(x) for x in f.readline().split()[1:]]
+    except (OSError, ValueError):
+        return None
+    if len(vals) < 4:
+        return None
+    idle = vals[3] + (vals[4] if len(vals) > 4 else 0)   # idle+iowait
+    return sum(vals), idle
+
+
 def _read_meminfo() -> tuple[int, int]:
     """返回 (总内存 MB, 可用内存 MB)。Linux 读 /proc/meminfo，macOS 走
     sysctl/vm_stat；读不到返回 0。"""
@@ -277,8 +319,9 @@ def apply_autotune(cfg, hw: HardwareProfile | None = None,
 class SystemSampler:
     """实时系统采样，供 WebUI 监控页轮询。纯标准库，不引 psutil。
 
-    - CPU：/proc/stat 两次采样差分（首次调用返回 0，第二次起为真实占用）
-    - 内存：/proc/meminfo
+    - CPU：累计 tick 两次采样差分（Linux 读 /proc/stat，macOS 走
+      host_statistics；首次调用返回 0，第二次起为真实占用）
+    - 内存：/proc/meminfo（macOS 走 sysctl/vm_stat）
     - GPU：nvidia-smi，节流缓存（默认 3 秒内复用上次结果，避免高频 fork）
     """
 
@@ -294,21 +337,16 @@ class SystemSampler:
                 'gpus': self._gpus()}
 
     def _cpu_pct(self) -> float:
-        try:
-            with open('/proc/stat', encoding='ascii') as f:
-                vals = [int(x) for x in f.readline().split()[1:]]
-        except (OSError, ValueError):
+        cur = _cpu_ticks()
+        if cur is None:
             return 0.0
-        if len(vals) < 4:
-            return 0.0
-        idle = vals[3] + (vals[4] if len(vals) > 4 else 0)  # idle+iowait
-        total = sum(vals)
+        total, idle = cur
         if self._last_cpu is None:
-            self._last_cpu = (total, idle)
+            self._last_cpu = cur
             return 0.0
         dt = total - self._last_cpu[0]
         di = idle - self._last_cpu[1]
-        self._last_cpu = (total, idle)
+        self._last_cpu = cur
         if dt <= 0:
             return 0.0
         return round(max(0.0, min(100.0, 100.0 * (1.0 - di / dt))), 1)
