@@ -4,6 +4,7 @@
 子命令：
   health          检查各后端健康状态（TTS/ASR/KWS/LLM）
   doctor          硬件、配置、模型路径、服务状态一览
+  setup           一键准备：检查/下载缺失模型 + 通话链路自检
   say <文本>      仅 TTS 播报
   bench-tts       对比 stream=True/False 的首块延迟
   auto            自动模式（唤醒 → 录音 → LLM → 播报）
@@ -65,9 +66,33 @@ def cmd_doctor() -> int:
     print('  Whisper   :', cfg.asr.whisper_model)
     print('  KWS       :', cfg.wake.kws_dir)
     print('  TTS 模型  :', cfg.tts.model_dir)
+    print('== 模型文件 ==')
+    try:
+        from .setup import check_models
+        for s in check_models(cfg):
+            if s.exists:
+                mark = '✓'
+            elif s.required:
+                mark = '✗ 缺失（vas setup 可自动下载）'
+            else:
+                mark = '－ 可选，未启用'
+            print('  %-14s %s' % (s.name, mark))
+    except Exception as e:  # noqa: BLE001
+        print('  检查失败:', e)
     print('== 服务 ==')
     print('  Qwen3    :', cfg.tts.qwen3_url)
     print('  CosyVoice:', cfg.tts.url)
+    try:
+        from .mcp_register import status as mcp_status
+        st = mcp_status()
+        if not st.get('exists'):
+            print('  MCP      : 未找到 OpenCode 配置（%s）' % st.get('path'))
+        elif st.get('registered'):
+            print('  MCP      : voice-assistant 已注册 → %s' % st.get('path'))
+        else:
+            print('  MCP      : 未注册（vas setup 可自动注册）')
+    except Exception as e:  # noqa: BLE001
+        print('  MCP      : 检查失败:', e)
     try:
         synth = build_synthesizer(cfg)
         print('  TTS 探测 :', synth.health())
@@ -81,6 +106,168 @@ def cmd_doctor() -> int:
     from .config_store import config_path
     print(' ', config_path())
     return 0
+
+
+def cmd_setup(argv: list[str]) -> int:
+    """一键准备：模型检查 → 自动下载 → 依赖/麦克风/TTS 自检 → 报告。
+
+    面向「普通机器」的部署入口：跑一次（或直接 vas auto）语音链路即就绪。
+    --check 只检查不下载；--yes 缺模型直接下载；--smoke 追加 TTS 冒烟合成。
+    """
+    from .bootstrap import build_asr, build_llm, preload_all
+    from .config import Config
+    from .runtime import setup_logging
+    from .setup import (ChainItem, chain_report, check_mic, check_models,
+                        check_python_deps, ensure_models, format_report,
+                        report_has_error, smoke_tts)
+    from .state import RuntimeState
+    from .tts import build_synthesizer
+    from .wake import SherpaKWS
+
+    assume_yes = any(a in ('--yes', '-y') for a in argv)
+    check_only = '--check' in argv
+    smoke = '--smoke' in argv
+
+    cfg = Config.load()
+    log_path = os.environ.get(
+        'VAS_SETUP_LOG_FILE',
+        os.path.join(os.path.dirname(os.path.dirname(__file__)),
+                     'vas-setup.log'))
+    setup_logging(log_path, cfg.debug,
+                  cfg.runtime.log_max_bytes, cfg.runtime.log_backups)
+
+    print('== 模型检查 ==')
+    models = check_models(cfg)
+    for s in models:
+        if s.exists:
+            mark = '✓ 就绪'
+        elif s.required:
+            mark = '✗ 缺失（%s）' % (s.size_hint or '需下载')
+        else:
+            mark = '－ 可选，未启用'
+        print('  %s  %s  %s' % (s.name, mark, s.path))
+
+    if not check_only:
+        print('\n== 补齐缺失模型 ==')
+        statuses = ensure_models(cfg, assume_yes=assume_yes)
+        for s in statuses:
+            if s.downloaded:
+                print('  ⬇ %s 下载完成 → %s' % (s.name, s.path))
+            elif s.required and not s.exists:
+                print('  ❌ %s 仍缺失：%s' % (s.name, s.detail or '下载失败'))
+
+    print('\n== 依赖检查 ==')
+    deps = check_python_deps(cfg)
+    for it in deps:
+        mark = '✓' if it.level == 'ok' else '❌'
+        line = '  %s %s' % (mark, it.name)
+        if it.detail:
+            line += '：%s' % it.detail
+        if it.fix and it.level != 'ok':
+            line += '（修复：%s）' % it.fix
+        print(line)
+
+    print('\n== OpenCode MCP 注册 ==')
+    from .mcp_register import ensure_registered, status as mcp_status
+    mcp_res = None
+    mcp_st: dict = {}
+    if check_only:
+        mcp_st = mcp_status()
+        if not mcp_st.get('exists'):
+            print('  － 未找到 OpenCode 配置，跳过注册（%s）' % mcp_st.get('path'))
+        elif mcp_st.get('registered'):
+            print('  ✓ voice-assistant MCP 已注册 → %s' % mcp_st.get('path'))
+        else:
+            print('  ✗ voice-assistant MCP 未注册（%s），跑 vas setup 自动注册'
+                  % mcp_st.get('path'))
+    else:
+        mcp_res = ensure_registered()
+        if mcp_res.state == 'registered':
+            print('  ✓ 已注册 voice-assistant MCP → %s' % mcp_res.path)
+            print('    方式：%s' % mcp_res.detail)
+        elif mcp_res.state == 'already':
+            print('  ✓ voice-assistant MCP 已注册 → %s' % mcp_res.path)
+        elif mcp_res.state == 'skipped':
+            print('  － %s' % mcp_res.detail)
+        else:
+            print('  ❌ 注册失败：%s' % mcp_res.detail)
+
+    if check_only:
+        problems = ([it for it in deps if it.level == 'error']
+                    + [s for s in models if s.required and not s.exists])
+        if mcp_st.get('exists') and not mcp_st.get('registered'):
+            problems.append('MCP 未注册')
+        print('\n%s' % ('自检通过，模型与依赖就绪'
+                        if not problems else '发现问题，见上方 ✗ 项'))
+        return 1 if problems else 0
+
+    print('\n== 组件自检（加载模型，可能需要一点时间）==')
+    state = RuntimeState()
+    synth = asr = llm = kws = barge = None
+    # 组装失败不崩溃：记下来填进链路报告（普通机器可能没装 OpenCode）
+    build_errors: dict[str, str] = {}
+    try:
+        def _safe(label: str, fn):
+            try:
+                return fn()
+            except Exception as e:  # noqa: BLE001
+                build_errors[label] = str(e)[:120]
+                return None
+
+        synth = _safe('播报', lambda: build_synthesizer(cfg))
+        asr = _safe('识别', lambda: build_asr(cfg))
+        llm = _safe('会话', lambda: build_llm(cfg))
+        if cfg.wake.backend == 'kws':
+            kws = _safe('唤醒', lambda: SherpaKWS(
+                cfg.wake.kws_dir, cfg.wake.wake_words, cfg.audio.sample_rate))
+            if kws is not None:
+                try:
+                    kws.set_custom_keywords(cfg.wake.wake_words)
+                except Exception:  # noqa: BLE001
+                    pass
+                if cfg.wake.barge_words:
+                    barge = _safe('唤醒', lambda: SherpaKWS(
+                        cfg.wake.kws_dir, cfg.wake.barge_words,
+                        cfg.audio.sample_rate,
+                        keywords_threshold=0.55, keywords_score=1.0))
+                    if barge is not None:
+                        try:
+                            barge.set_custom_keywords(cfg.wake.barge_words)
+                        except Exception:  # noqa: BLE001
+                            pass
+        report = preload_all(cfg, synth, asr, kws, barge, llm, state)
+        for item in report:
+            if not item['ok']:
+                print('  ⚠ %s 预加载失败：%s' % (item['name'], item.get('detail')))
+
+        mic_item = check_mic(cfg)
+        items = chain_report(cfg, asr=asr, kws=kws, synth=synth, llm=llm,
+                             mic_item=mic_item)
+        for it in items:
+            if it.name in build_errors and it.level != 'ok':
+                it.detail = build_errors[it.name]
+        # MCP 注册结果进链路报告（LLM 靠 tts_speak 出声，没注册就听不到回复）
+        if mcp_res is not None:
+            level = ('ok' if mcp_res.ok
+                     else ('error' if mcp_res.state == 'failed' else 'warn'))
+            items.append(ChainItem(
+                'MCP 注册', level, mcp_res.detail,
+                '检查 OpenCode 配置格式，或重跑 vas setup'))
+        if smoke and synth is not None:
+            items.append(smoke_tts(synth))
+    finally:
+        if synth is not None:
+            try:
+                synth.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+    print('\n== 通话链路自检 ==')
+    print(format_report(items))
+    errors = report_has_error(items)
+    print('\n%s' % ('❌ 链路未就绪，按上方修复建议处理'
+                    if errors else '✅ 链路就绪，运行 vas auto 即可通话'))
+    return 1 if errors else 0
 
 
 def cmd_say(text: str) -> int:
@@ -184,13 +371,49 @@ def cmd_auto() -> int:
     synth = None
     mic = None
     try:
+        # ── 启动自检：缺失模型自动补齐（普通机器免手动下载）──
+        from .setup import chain_report, ensure_models
+        try:
+            for s in ensure_models(cfg, log=log):
+                if s.required and not s.exists:
+                    log.error('必需模型缺失：%s（%s）%s',
+                              s.name, s.path, s.detail)
+        except Exception as e:  # noqa: BLE001
+            log.warning('模型自检失败（继续启动）: %s', str(e)[:120])
+
+        # ── OpenCode MCP 注册（幂等）：LLM 要靠 tts_speak 出声 ──
+        try:
+            from .mcp_register import ensure_registered
+            reg = ensure_registered()
+            if reg.state == 'registered':
+                log.info('已注册 voice-assistant MCP → %s（%s）',
+                         reg.path, reg.detail)
+            elif reg.state == 'failed':
+                log.error('OpenCode MCP 注册失败：%s（%s）', reg.detail, reg.path)
+                state.add_event('MCP 注册失败: %s' % reg.detail[:80],
+                                level='error')
+            elif reg.state == 'skipped':
+                log.info('OpenCode MCP 未注册：%s', reg.detail)
+        except Exception as e:  # noqa: BLE001
+            log.warning('MCP 注册检查失败（继续启动）: %s', str(e)[:120])
+
         # ── 组装各层 ──
         synth = build_synthesizer(cfg)
         asr = build_asr(cfg)
-        llm = build_llm(cfg)
+        try:
+            llm = build_llm(cfg)
+        except Exception as e:  # noqa: BLE001
+            log.error('LLM 初始化失败：%s', str(e)[:160])
+            state.add_event('LLM 初始化失败: %s' % str(e)[:80], level='error')
+            return 1
 
-        mic = make_mic(cfg.audio.backend, cfg.audio.sample_rate,
-                       cfg.audio.device, cfg.audio.frame_ms)
+        try:
+            mic = make_mic(cfg.audio.backend, cfg.audio.sample_rate,
+                           cfg.audio.device, cfg.audio.frame_ms)
+        except Exception as e:  # noqa: BLE001
+            log.error('麦克风无法打开：%s', str(e)[:160])
+            state.add_event('麦克风不可用: %s' % str(e)[:80], level='error')
+            return 1
         vad = VAD(cfg.audio.sample_rate, rms_gate=cfg.audio.onset_rms)
         buf = UtteranceBuffer(
             cfg.audio.silence_sec, cfg.audio.frame_ms,
@@ -240,6 +463,22 @@ def cmd_auto() -> int:
             'wake': kws.health() if kws else {},
             'barge': barge.health() if barge else {},
         })
+
+        # ── 通话链路自检：逐项汇报；识别不可用（没法通话）就报错退出 ──
+        # 关闭预加载时模型未加载，只汇报不强制退出。
+        items = chain_report(cfg, asr=asr, kws=kws, synth=synth, llm=llm)
+        for it in items:
+            if it.level == 'error':
+                log.error('通话链路自检 ❌ %s：%s（修复：%s）',
+                          it.name, it.detail, it.fix)
+            elif it.level == 'warn':
+                log.warning('通话链路自检 ⚠️ %s：%s', it.name, it.detail)
+        asr_broken = any(it.name == '识别' and it.level == 'error'
+                         for it in items)
+        if cfg.runtime.preload and asr_broken:
+            log.error('识别链路不可用，无法正常通话；运行 vas setup 一键修复')
+            state.add_event('通话链路未就绪：识别不可用', level='error')
+            return 1
 
         _audio_backend = resolve_backend(cfg.audio.backend)
         speaker = StreamingSpeaker(
@@ -608,6 +847,8 @@ def main() -> int:
         return cmd_health()
     if cmd == 'doctor':
         return cmd_doctor()
+    if cmd == 'setup':
+        return cmd_setup(sys.argv[2:])
     if cmd == 'say':
         return cmd_say(' '.join(sys.argv[2:]) or '你好，我是语音助手。')
     if cmd == 'bench-tts':

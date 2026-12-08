@@ -50,17 +50,69 @@ class OpenCodeCLI(ChatClient):
         self.voice_prefix = _VOICE_MARKER if voice_prefix is None else voice_prefix
         self._orig_model = None
         self._prompt_sent = False   # 提示词只在会话首次发送时带
+        self._svc_env_resolved = False
+        self._svc_env: dict | None = None
 
     def _find_cli(self) -> str:
         """自动探测 opencode-cli。"""
         cands = glob.glob(os.path.expanduser(
             '~/.config/ai.opencode.desktop/cli/*/opencode-cli'))
+        if sys.platform == 'darwin':
+            # macOS 桌面版的 userData 在 Library 下（Linux 是 ~/.config）
+            cands += glob.glob(os.path.expanduser(
+                '~/Library/Application Support/ai.opencode.desktop/cli/*/opencode-cli'))
         if cands:
             return cands[0]
         which = shutil.which('opencode')
         if which:
             return which
         raise FileNotFoundError('未找到 opencode-cli，请设置 OPENCODE_CLI_BIN 环境变量')
+
+    def _service_env(self) -> dict | None:
+        """为 opencode CLI 子进程解析后台服务的环境。
+
+        桌面版启动共享服务时会把 XDG_STATE_HOME 指到自己的数据目录，
+        服务发现文件（opencode/service.json，含 url/pid/password）也写在那。
+        普通终端里没有这些环境变量，CLI 找不到已运行的服务就会尝试自启，
+        与桌面版的服务抢端口失败。这里按约定路径找 service.json，找到且
+        服务进程存活时，注入对应的 XDG_STATE_HOME 与凭据；找不到返回
+        None（沿用当前环境，保持既有行为）。
+        """
+        if self._svc_env_resolved:
+            return self._svc_env
+        self._svc_env_resolved = True
+        homes = []
+        xdg = os.environ.get('XDG_STATE_HOME')
+        if xdg:
+            homes.append(xdg)
+        homes.append(os.path.join(os.path.expanduser('~'), '.local', 'state'))
+        if sys.platform == 'darwin':
+            homes.append(os.path.expanduser(
+                '~/Library/Application Support/ai.opencode.desktop'))
+        else:
+            homes.append(os.path.expanduser('~/.config/ai.opencode.desktop'))
+        for home in homes:
+            try:
+                with open(os.path.join(home, 'opencode', 'service.json')) as f:
+                    info = json.load(f)
+            except (OSError, ValueError):
+                continue
+            pid, url = info.get('pid'), info.get('url')
+            if not pid or not url:
+                continue
+            try:
+                os.kill(int(pid), 0)      # 服务进程还活着
+            except (OSError, ValueError, TypeError):
+                continue
+            env = dict(os.environ)
+            env['XDG_STATE_HOME'] = home
+            if info.get('password'):
+                env.setdefault('OPENCODE_SERVER_USERNAME', 'opencode')
+                env.setdefault('OPENCODE_SERVER_PASSWORD', str(info['password']))
+            self._svc_env = env
+            return env
+        self._svc_env = None
+        return None
 
     def _api(self, verb: str, path: str, data: dict | None = None,
              timeout: float = 120):
@@ -69,7 +121,7 @@ class OpenCodeCLI(ChatClient):
         if data is not None:
             cmd += ['--data', json.dumps(data, ensure_ascii=False)]
         r = subprocess.run(cmd, capture_output=True, text=True,
-                           timeout=timeout)
+                           timeout=timeout, env=self._service_env())
         if r.returncode != 0:
             sys.stderr.write('[api错误] %s\n%s\n' % (path, r.stderr or r.stdout))
             return None
@@ -513,4 +565,5 @@ class OpenCodeCLI(ChatClient):
             'cli_bin': self.cli_bin,
             'session': self.session,
             'exists': os.path.isfile(self.cli_bin),
+            'service_discovered': self._service_env() is not None,
         }

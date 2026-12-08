@@ -2,6 +2,10 @@
 
 > 供部署参考（人和 AI 均可直接读取）。语音链路模型清单，含大小与国内下载源。
 > For deployment reference (humans and AI alike): voice-chain models with sizes and mainland-China-friendly download sources.
+>
+> 💡 也可以不手动下载：`vas setup`（或首次 `vas auto`）会自动检查并按这里的
+> 下载源补齐缺失模型。/ You can also run `vas setup` (or first `vas auto`)
+> to auto-check and download everything listed below.
 
 ## 概览 / Overview
 

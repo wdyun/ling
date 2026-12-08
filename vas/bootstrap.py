@@ -38,14 +38,19 @@ def build_llm(cfg) -> OpenCodeCLI:
         cfg.llm.voice_prefix)
 
 
-def preload_all(cfg, synth: FallbackSynthesizer, asr: FallbackTranscriber,
+def preload_all(cfg, synth=None, asr=None,
                 wake=None, barge=None, llm=None,
                 state=None) -> list[dict[str, Any]]:
-    """启动时把所有会用到的模型都加载好，避免第一次对话时才冷启动。"""
+    """启动时把所有会用到的模型都加载好，避免第一次对话时才冷启动。
+
+    组件可能为 None（组装失败时调用方传入），逐项跳过。
+    """
     steps: list[tuple[str, Any]] = []
     if cfg.runtime.preload:
-        steps.append(('TTS 后端', synth.warmup))
-        steps.append(('ASR 模型', asr.warmup))
+        if synth is not None:
+            steps.append(('TTS 后端', synth.warmup))
+        if asr is not None:
+            steps.append(('ASR 模型', asr.warmup))
         if wake is not None:
             steps.append(('唤醒词模型', wake.warmup))
         if barge is not None:
@@ -57,8 +62,8 @@ def preload_all(cfg, synth: FallbackSynthesizer, asr: FallbackTranscriber,
     if state is not None:
         state.set_models({
             'preload': report,
-            'tts': synth.health(),
-            'asr': asr.health(),
+            'tts': synth.health() if synth is not None else {},
+            'asr': asr.health() if asr is not None else {},
             'wake': wake.health() if wake is not None else {},
             'barge': barge.health() if barge is not None else {},
         })

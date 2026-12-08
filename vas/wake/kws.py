@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import glob
 import os
 import sys
 import tempfile
@@ -35,6 +36,35 @@ class SherpaKWS(WakeDetector):
         self.keywords = keywords
         self._custom = True
 
+    def _onnx(self, role: str, suffix: str = '') -> str:
+        """按角色找 onnx 模型文件，兼容不同 checkpoint 的 epoch 命名。
+
+        优先非 int8 版本；suffix 为空时匹配 `<role>-epoch-*.onnx`，
+        找不到再放宽到 `<role>-*.onnx`。
+        """
+        def _non_int8(paths):
+            return [p for p in paths
+                    if '.int8.' not in os.path.basename(p)]
+
+        cands = _non_int8(sorted(glob.glob(
+            os.path.join(self.model_dir, '%s-%s*.onnx' % (role, suffix)))))
+        if not cands:
+            cands = _non_int8(sorted(glob.glob(
+                os.path.join(self.model_dir, '%s-*.onnx' % role))))
+        if not cands:
+            raise FileNotFoundError(
+                '%s 模型未找到: %s' % (role, self.model_dir))
+        return cands[0]
+
+    def _model_files(self) -> tuple[str, str, str]:
+        """定位 encoder/decoder/joiner；decoder/joiner 跟 encoder 同一 checkpoint。"""
+        encoder = self._onnx('encoder')
+        base = os.path.basename(encoder)
+        suffix = base[len('encoder') + 1:-len('.onnx')]   # 如 epoch-12-avg-2-chunk-16-left-64
+        return (encoder,
+                self._onnx('decoder', suffix),
+                self._onnx('joiner', suffix))
+
     def _load(self):
         """懒加载 KWS 模型。"""
         if self._kws is not None:
@@ -51,11 +81,12 @@ class SherpaKWS(WakeDetector):
         else:
             kw_file = builtin
         print('[sherpa-kws] 加载模型…', file=sys.stderr)
+        encoder, decoder, joiner = self._model_files()
         self._kws = sherpa_onnx.KeywordSpotter(
             tokens=os.path.join(self.model_dir, 'tokens.txt'),
-            encoder=os.path.join(self.model_dir, 'encoder-epoch-99-avg-1-chunk-16-left-64.onnx'),
-            decoder=os.path.join(self.model_dir, 'decoder-epoch-99-avg-1-chunk-16-left-64.onnx'),
-            joiner=os.path.join(self.model_dir, 'joiner-epoch-99-avg-1-chunk-16-left-64.onnx'),
+            encoder=encoder,
+            decoder=decoder,
+            joiner=joiner,
             keywords_file=kw_file,
             num_threads=2, provider='cpu',
             keywords_threshold=self._kw_threshold,

@@ -1,5 +1,30 @@
 # 更新日志
 
+## 2026-12-08（晚上）
+
+### 一键启动准备（面向普通机器）
+- **新增 `vas setup`**：模型检查 → 自动下载 → 依赖/麦克风/TTS 自检 →
+  通话链路逐项报告（`--check` 只检查、`--yes` 免询问、`--smoke` 追加
+  TTS 冒烟合成）；新增 `vas/setup.py`（模型清单检查、ModelScope/GitHub
+  双源下载、gh-proxy 镜像回落、tar.bz2 解压对齐目录名）
+- **OpenCode MCP 自动注册进启动流程**：`vas auto`/`vas setup` 启动时
+  检测 OpenCode 配置并幂等注册 voice-assistant 条目（LLM 靠 tts_speak
+  出声，没注册就听不到回复）；注册逻辑移入 `vas/mcp_register.py`，
+  `scripts/register-opencode-mcp.py` 改为薄封装；配置探测同时认
+  `opencode.jsonc` 与 `opencode.json`（此前只认 jsonc，用 json 的
+  桌面版机器会被跳过），`vas doctor` 增加 MCP 注册状态
+- **`vas auto` 启动自检**：启动时自动补齐缺失的 SenseVoice/KWS 模型
+  （交互终端询问、无人值守直接下载，`VAS_SETUP_AUTO=0/1` 可覆盖）；
+  麦克风打不开时明确报错退出；通话链路逐项汇报，识别链路不可用
+  （无法通话）时报错退出而不是带病运行
+- **`vas doctor` 增加模型文件检查**：✓ 就绪 / ✗ 缺失（vas setup 可自动
+  下载）/ － 可选未启用
+- 下载期间每 15 秒按目标目录体积汇报进度，避免大模型下载「假死」观感
+
+### 测试
+- 新增 `tests/test_setup.py`（模型检查/下载编排/GitHub 回落/依赖检查/
+  链路自检，全部无真实网络请求）；全量 222 个测试通过
+
 ## 2026-12-08（下午）
 
 ### 部署与配置

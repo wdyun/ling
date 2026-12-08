@@ -9,8 +9,10 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
+import sys
 import time
 from dataclasses import dataclass, asdict, field
 from typing import Any
@@ -96,8 +98,41 @@ class Tuning:
         return asdict(self)
 
 
+def _read_meminfo_darwin() -> tuple[int, int]:
+    """macOS 内存：sysctl 取总量，vm_stat 估算可用（free+inactive 页）。"""
+    total = avail = 0
+    try:
+        out = subprocess.run(['sysctl', '-n', 'hw.memsize'],
+                             capture_output=True, text=True, timeout=3).stdout.strip()
+        if out.isdigit():
+            total = int(out) // (1024 * 1024)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        out = subprocess.run(['vm_stat'], capture_output=True, text=True,
+                             timeout=3).stdout
+        page_size = 4096
+        m = re.search(r'page size of (\d+) bytes', out)
+        if m:
+            page_size = int(m.group(1))
+        pages: dict[str, int] = {}
+        for line in out.splitlines():
+            key, _, rest = line.partition(':')
+            rest = rest.strip().rstrip('.')
+            if rest.isdigit():
+                pages[key.strip()] = int(rest)
+        avail = ((pages.get('Pages free', 0) + pages.get('Pages inactive', 0))
+                 * page_size) // (1024 * 1024)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return total, avail
+
+
 def _read_meminfo() -> tuple[int, int]:
-    """返回 (总内存 MB, 可用内存 MB)。Linux 专用，读不到返回 0。"""
+    """返回 (总内存 MB, 可用内存 MB)。Linux 读 /proc/meminfo，macOS 走
+    sysctl/vm_stat；读不到返回 0。"""
+    if sys.platform == 'darwin':
+        return _read_meminfo_darwin()
     total = avail = 0
     try:
         with open('/proc/meminfo') as f:
@@ -279,6 +314,11 @@ class SystemSampler:
         return round(max(0.0, min(100.0, 100.0 * (1.0 - di / dt))), 1)
 
     def _mem(self) -> dict[str, Any]:
+        if sys.platform == 'darwin':
+            total, avail = _read_meminfo_darwin()
+            used = max(0, total - avail)
+            return {'total_mb': total, 'used_mb': used,
+                    'pct': round(100.0 * used / total, 1) if total else 0.0}
         try:
             info: dict[str, int] = {}
             with open('/proc/meminfo', encoding='ascii') as f:

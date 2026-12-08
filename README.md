@@ -85,8 +85,8 @@ LLM 会话，并把结果写入 `RuntimeState`，WebUI 的「系统」页可直�
 - **音频**：麦克风 + 扬声器
 - **可选**：ffmpeg（EdgeTTS 的 MP3→WAV 转换）、NVIDIA GPU
   （有 GPU 可启用 Qwen3-TTS，无 GPU 会回退到 CosyVoice/EdgeTTS）
-- **模型**：ASR / TTS / 唤醒模型需自行下载，清单和国内下载源见
-  [docs/MODELS.md](docs/MODELS.md)
+- **模型**：ASR / TTS / 唤醒模型首次启动时自动检查并下载（也可手动按
+  [docs/MODELS.md](docs/MODELS.md) 清单预下载）
 - **OpenCode**：需安装并登录（唯一的 LLM 后端，见文首说明）
 
 ## 安装
@@ -101,6 +101,7 @@ vas doctor
 
 `bootstrap.sh` 会创建独立 `.venv`，默认安装 `asr,tts,mcp,dev`。
 Windows / macOS 上请额外安装跨平台音频后端：`pip install -e ".[cross]"`。
+模型无需手动下载：首次运行 `vas auto`（或 `vas setup`）会自动检查并补齐。
 产品视角的完整说明、用户旅程与问题自检见
 [docs/PRODUCT.md](docs/PRODUCT.md)；部署细节见
 [docs/DEPLOY.md](docs/DEPLOY.md)，TTS 推理优化记录见
@@ -111,9 +112,19 @@ Windows / macOS 上请额外安装跨平台音频后端：`pip install -e ".[cro
 ```bash
 vas health       # 后端健康状态
 vas doctor       # 硬件/路径/服务排障
+vas setup        # 一键准备：检查/下载缺失模型 + 通话链路自检
 vas say "你好"   # 只 TTS 播报
 vas auto         # 自动模式：唤醒 → 对话 → 播报
 ```
+
+**普通机器开箱即用**：`vas auto` 启动时会自动检查语音链路模型
+（SenseVoice / 唤醒 KWS），缺失就自动下载（交互终端会先询问，
+systemd 等无人值守环境直接下载；`VAS_SETUP_AUTO=0` 可关闭）；
+检测到 OpenCode 时还会幂等注册 voice-assistant MCP（LLM 靠它出声）；
+然后逐项自检麦克风 → 唤醒 → 识别 → 播报 → LLM 会话；
+识别链路不可用时会明确报错退出而不是带病运行。
+`vas setup` 可单独做同样的检查与修复（`--check` 只检查、
+`--yes` 免询问、`--smoke` 追加 TTS 冒烟合成）。
 
 `vas auto` 启动后：
 

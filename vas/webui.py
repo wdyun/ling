@@ -1627,7 +1627,10 @@ function metricCard(label,val,unit,sub,spark,tone){
 function chart(cv,series,opts){
   opts=opts||{};
   const dpr=window.devicePixelRatio||1;
-  const w=cv.clientWidth||560,h=parseInt(cv.getAttribute('height'))||150;
+  // 基准高度缓存进 dataset：cv.height 赋值会同步回写 height 属性，
+  // 直接读属性会在高 DPI（dpr>1）下每次重绘翻倍，页面越刷越高
+  const w=cv.clientWidth||560,h=parseInt(cv.dataset.baseH||cv.getAttribute('height'))||150;
+  cv.dataset.baseH=h;
   cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);cv.style.height=h+'px';
   const ctx=cv.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
   const pad={l:46,r:10,t:12,b:18},iw=w-pad.l-pad.r,ih=h-pad.t-pad.b;
