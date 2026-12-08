@@ -1,0 +1,57 @@
+[project]
+name = "voice-assistant"
+version = "0.4.0"
+description = "语音对话助手：麦克风 → ASR → LLM → TTS → 音箱，支持多后端策略模式"
+requires-python = ">=3.10"
+dependencies = [
+    # 核心：音频帧 + VAD + 唤醒词。模型/云服务放到 extras，按需安装。
+    "numpy>=1.24",
+    "webrtcvad>=2.0.10",
+    "sherpa-onnx>=2.0.0",
+    # webrtcvad 仍通过 pkg_resources 导入；Python 3.12 的 venv 默认不带 setuptools
+    "setuptools>=61,<81",
+]
+
+[project.optional-dependencies]
+asr = [
+    "funasr>=1.0.0",
+    "faster-whisper>=1.0.0",
+    # FunASR 需要 PyTorch；kaldi-native-fbank 是 fbank 后端
+    "torch>=2.0",
+    "kaldi-native-fbank>=1.20",
+]
+tts = [
+    "edge-tts>=6.1.0",
+]
+mcp = [
+    "mcp>=2.0",
+]
+dev = [
+    "pytest>=7.0",
+    "pytest-cov>=4.0",
+]
+# 一条命令装齐常用能力：pip install -e ".[all]"
+all = [
+    "funasr>=1.0.0",
+    "faster-whisper>=1.0.0",
+    "torch>=2.0",
+    "kaldi-native-fbank>=1.20",
+    "edge-tts>=6.1.0",
+    "mcp>=2.0",
+]
+
+[project.scripts]
+vas = "vas.cli:main"
+
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["vas*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+addopts = "-v --tb=short"

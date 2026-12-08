@@ -1,0 +1,15 @@
+[Unit]
+Description=CosyVoice HTTP service (port 5288)
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=%h/.venv/bin/python %h/bin/cosyvoice-tts-server
+Environment=VOICE_TTS_PORT=5288
+Environment=OMP_NUM_THREADS=6
+Environment=PYTHONUNBUFFERED=1
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

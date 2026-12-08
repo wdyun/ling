@@ -1,0 +1,14 @@
+[Unit]
+Description=Qwen3-TTS HTTP service (port 5289)
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=%h/bin/qwen3-tts-server
+Environment=QWEN3_TTS_PORT=5289
+Environment=PYTHONUNBUFFERED=1
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,19 @@
+[Unit]
+Description=Voice Assistant (local voice → AI)
+After=network-online.target pipewire-pulse.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/ling
+EnvironmentFile=-%h/.config/vas/vas.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=%h/ling/.venv/bin/vas auto
+Restart=on-failure
+RestartSec=3
+# 应用内部有单实例锁；这里再用 systemd 保证只有一个服务进程
+KillMode=mixed
+TimeoutStopSec=10
+
+[Install]
+WantedBy=default.target

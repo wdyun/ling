@@ -1,0 +1,14 @@
+[Unit]
+Description=Qwen3-TTS worker %i (cuda:%i, port 5289+%i)
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=%h/ling/scripts/run_qwen3_worker.sh %i
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

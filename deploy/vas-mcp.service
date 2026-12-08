@@ -1,0 +1,18 @@
+[Unit]
+Description=Voice Assistant MCP (HTTP)
+After=network-online.target pipewire-pulse.service qwen3-tts-worker@0.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/ling
+EnvironmentFile=-%h/.config/vas/vas.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=%h/ling/.venv/bin/vas mcp --http --host 127.0.0.1 --port 8383 --webui --webui-port 8765
+Restart=on-failure
+RestartSec=3
+KillMode=mixed
+TimeoutStopSec=10
+
+[Install]
+WantedBy=default.target
